@@ -58,6 +58,7 @@ module.exports = (picker, opts = {}) => {
               !noValidateButton && button("Valider", ctx => ctx.validate)
             ),
             minHeight: opts.minHeight,
+            contentMargin: opts.contentMargin,
           })
         )
       )

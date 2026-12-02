@@ -39,7 +39,9 @@ const titleLabel = text =>
     label(text)
   )
 
-const contentArea = content => margin({ h: 24, b: 24 }, content)
+const defaultContentMargin = { h: 24, b: 24 }
+const contentArea = (content, contentMargin = defaultContentMargin) =>
+  margin(contentMargin, content)
 
 const bodyText = message =>
   style({ color: colors.grey[600] }, multilineText(message || ""))
@@ -52,6 +54,7 @@ const dialogPopupLayer = ({
   maxWidth = 768,
   minHeight,
   height, // permet d'imposer la hauteur aux enfants, donc permet le mode flex
+  contentMargin, // marges autour du contenu (défaut : { h: 24, b: 24 }), ex : { h: 24, b: 8 } pour rapprocher les actions
   modal,
   onClose: onCloseCtx,
 }) => {
@@ -96,7 +99,7 @@ const dialogPopupLayer = ({
               ),
           ],
         ]),
-        [{ weight: 1 }, contentArea(content)],
+        [{ weight: 1 }, contentArea(content, contentMargin)],
         actions.length &&
           align(
             { h: "right" },
