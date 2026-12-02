@@ -1,5 +1,4 @@
 const sum = require("lodash/sum")
-const difference = require("lodash/difference")
 const create = require("lodash/create")
 const isFunction = require("lodash/isFunction")
 const seq = require("reaks/seq")
@@ -17,54 +16,6 @@ const attrDefer = (attr, getValue) => domNode =>
     const val = getValue()
     setTimeout(() => (domNode[attr] = val))
   })
-
-const diffArrays = (oldArray, newArray) => {
-  return [
-    { removed: true, value: difference(oldArray, newArray) },
-    { added: true, value: difference(newArray, oldArray) },
-  ]
-}
-
-const diffRanges = (oldRange, newRange) => {
-  const [oldStart, oldEnd] = oldRange
-  const [newStart, newEnd] = newRange
-
-  // A) ranges don't intersect
-  if (newEnd < oldStart || oldEnd < newStart) {
-    return [
-      { removed: true, value: oldRange },
-      { added: true, value: newRange },
-    ]
-  }
-
-  let diff = []
-  // B) ranges intersect
-  if (oldStart < newStart) {
-    diff.push({
-      removed: true,
-      value: [oldStart, newStart],
-    })
-  }
-  if (newEnd < oldEnd) {
-    diff.push({
-      removed: true,
-      value: [newEnd, oldEnd],
-    })
-  }
-  if (newStart < oldStart) {
-    diff.push({
-      added: true,
-      value: [newStart, oldStart],
-    })
-  }
-  if (oldEnd < newEnd) {
-    diff.push({
-      added: true,
-      value: [oldEnd, newEnd],
-    })
-  }
-  return diff
-}
 
 const listWindow =
   ({ getItemIds, getRange, createCmp, itemHeight, getItemTop }) =>
@@ -89,10 +40,10 @@ const listWindow =
         createCmp(id),
       ])
 
+    // éléments montés : id -> fonction de démontage, id -> noeud DOM
     const domNodes = new Map()
     const cmps = new Map()
-    let currentFullIds
-    let currentIds = []
+    let currentFullIds = []
     let currentRange = [0, 0]
 
     let nodeRecycling = []
@@ -102,82 +53,80 @@ const listWindow =
     }
 
     const addItem = id => {
-      //if (cmps.has(id)) return
       let domNode = nodeRecycling.pop()
       if (!domNode) {
         domNode = document.createElement("div")
         parentNode.appendChild(domNode)
       }
-      const cmp = createItem(id)
-      cmps.set(id, cmp(domNode))
+      // enregistré avant le montage : un montage qui échoue laisse le noeud à recycler au prochain sync
       domNodes.set(id, domNode)
+      cmps.set(id, null)
+      cmps.set(id, createItem(id)(domNode))
     }
 
     const removeItem = id => {
       const unmount = cmps.get(id)
-      unmount()
       cmps.delete(id)
       const domNode = domNodes.get(id)
       domNodes.delete(id)
-      nodeRecycling.push(domNode)
+      if (domNode) nodeRecycling.push(domNode)
+      unmount && unmount()
     }
 
-    let cancelRangeObservation
+    // Réconcilie les éléments montés avec ceux de la fenêtre courante (currentFullIds.slice(currentRange)).
+    // On compare à ce qui est réellement monté, et non à l'état précédent supposé (diff incrémental de plage ou de liste) :
+    // - un id en double dans la liste n'est monté qu'une fois (avant : monté 2 fois puis démonté 2 fois, "unmount is not a function") ;
+    // - une exception en cours de route (montage ou démontage d'un élément) ne désynchronise pas les runs suivants ;
+    // - un sync relancé pendant un sync (montage d'un élément qui modifie un observable dont dépend la liste ou la plage)
+    //   est différé à la fin du sync en cours, au lieu de s'exécuter sur un état intermédiaire.
+    let syncing = false
+    let syncPending = false
+    const sync = () => {
+      if (syncing) {
+        syncPending = true
+        return
+      }
+      syncing = true
+      try {
+        do {
+          syncPending = false
+          const wanted = new Set(
+            currentFullIds.slice(currentRange[0], currentRange[1])
+          )
+          Array.from(cmps.keys()).forEach(id => {
+            if (!wanted.has(id)) removeItem(id)
+          })
+          wanted.forEach(id => {
+            if (!cmps.has(id)) addItem(id)
+          })
+        } while (syncPending)
+      } finally {
+        syncing = false
+        flushRecycling()
+      }
+    }
+
     const cancelValueObservation = autorun(() => {
       const newFullIds = getItemIds()
-      const newIds =
-        newFullIds && newFullIds.slice
-          ? newFullIds.slice(currentRange[0], currentRange[1])
-          : []
-
-      // console.time("value change : diffArrays")
-      const diff = diffArrays(currentIds, newIds)
-      // add/remove items
-      diff.forEach(part => {
-        if (part.added || part.removed) {
-          part.value.forEach(part.added ? addItem : removeItem)
-        }
-      })
-      flushRecycling()
-      // console.timeEnd("value change = diffArrays")
-
-      currentFullIds = newFullIds
-      currentIds = newIds
-
-      if (!cancelRangeObservation) {
-        cancelRangeObservation = autorun(() => {
-          const newRange = getRange()
-
-          // console.time("range change = diffRanges")
-          // console.info(
-          //   "diffRanges",
-          //   "new = ",
-          //   newRange,
-          //   "current = ",
-          //   currentRange
-          // )
-          const diff = diffRanges(currentRange, newRange)
-          diff.forEach(part => {
-            for (
-              let idx = Math.min(part.value[0], currentFullIds.length);
-              idx < Math.min(part.value[1], currentFullIds.length);
-              idx++
-            ) {
-              ;(part.added ? addItem : removeItem)(currentFullIds[idx])
-            }
-          })
-          flushRecycling()
-          // console.timeEnd("range change = diffRanges")
-
-          currentRange = newRange
-          currentIds = currentFullIds.slice(currentRange[0], currentRange[1])
-        }, "listWindowGetRange")
-      }
+      currentFullIds = newFullIds && newFullIds.slice ? newFullIds : []
+      sync()
     }, "listWindowGetValue")
+    const cancelRangeObservation = autorun(() => {
+      const newRange = getRange()
+      // la plupart des événements scroll ne changent pas la plage rendue
+      if (
+        newRange[0] === currentRange[0] &&
+        newRange[1] === currentRange[1]
+      ) {
+        return
+      }
+      currentRange = newRange
+      sync()
+    }, "listWindowGetRange")
     return () => {
       cancelValueObservation()
       cancelRangeObservation()
-      cmps.forEach(unmount => unmount())
+      cmps.forEach(unmount => unmount && unmount())
       domNodes.forEach(domNode => parentNode.removeChild(domNode))
     }
   }
