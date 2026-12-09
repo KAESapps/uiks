@@ -16,6 +16,8 @@ const icon = require("./icon").reaks
 // - survol d'une case inactive : fond hoverBackgroundColor
 // args : [[{ isActive, onAction }, texte ou { text, icon }], ...], ou [[valeur, texte ou { text, icon }], ...] avec
 // ctx.value / ctx.setValue
+// - height : hauteur minimale des cases (36 par défaut) ; null : le contrôle prend la hauteur fixée par le parent (ex :
+//   barre de section), comme commandButton
 const radius = 5
 
 // libellé, et sa copie en gras invisible et sans hauteur, qui réserve la largeur du gras
@@ -41,7 +43,8 @@ const segment = (
   { text: labelText, icon: iconDef },
   { onAction, isActive },
   { index, count },
-  colors
+  colors,
+  height
 ) => {
   const textColor = () =>
     isActive() ? colors.activeTextColor : colors.defaultTextColor
@@ -64,8 +67,8 @@ const segment = (
           alignItems: "center",
           justifyContent: "center",
           boxSizing: "border-box",
-          minHeight: 36,
-          padding: "4px 16px",
+          minHeight: height,
+          padding: height == null ? "0 14px" : "4px 16px",
           lineHeight: "19px",
           textAlign: "center",
           userSelect: "none",
@@ -132,6 +135,7 @@ module.exports = orderedArgsCmp(
       borderColor = "rgba(0, 0, 0, 0.3)",
       borderActiveColor = "black",
       hoverBackgroundColor = "rgba(0, 0, 0, 0.05)",
+      height = 36,
     } = opts
     const colors = {
       activeBackgroundColor,
@@ -144,23 +148,27 @@ module.exports = orderedArgsCmp(
     }
 
     return child(
-      seq([
-        style({
-          // colonnes de même largeur (celle de la plus large case)
-          display: "inline-grid",
-          gridAutoFlow: "column",
-          gridAutoColumns: "1fr",
-          verticalAlign: "middle",
-        }),
-        ...args.map(([{ isActive, onAction }, arg], index) =>
-          segment(
-            isString(arg) ? { text: arg } : arg,
-            { isActive, onAction },
-            { index, count: args.length },
-            colors
-          )
-        ),
-      ])
+      seq(
+        [
+          style({
+            // colonnes de même largeur (celle de la plus large case)
+            display: "inline-grid",
+            gridAutoFlow: "column",
+            gridAutoColumns: "1fr",
+            verticalAlign: "middle",
+          }),
+          height == null && style({ height: "100%" }),
+          ...args.map(([{ isActive, onAction }, arg], index) =>
+            segment(
+              isString(arg) ? { text: arg } : arg,
+              { isActive, onAction },
+              { index, count: args.length },
+              colors,
+              height
+            )
+          ),
+        ].filter(Boolean)
+      )
     )
   },
   {
