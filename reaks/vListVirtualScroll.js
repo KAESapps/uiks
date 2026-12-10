@@ -46,15 +46,24 @@ const listWindow =
     let currentFullIds = []
     let currentRange = [0, 0]
 
+    // sans erreur si le noeud a déjà été retiré ou déplacé par un tiers (navigateur, extension) : cf. reaks/text
+    const removeNode = n => {
+      if (n.parentNode) n.parentNode.removeChild(n)
+    }
+
     let nodeRecycling = []
     const flushRecycling = () => {
-      nodeRecycling.forEach(n => parentNode.removeChild(n))
+      nodeRecycling.forEach(removeNode)
       nodeRecycling = []
     }
 
     const addItem = id => {
       let domNode = nodeRecycling.pop()
-      if (!domNode) {
+      if (domNode) {
+        // vidé avant réutilisation : un démontage interrompu, ou des noeuds ajoutés par un tiers (ex : texte
+        // remplacé par la détection de numéros/dates de Chrome iOS), laisseraient le contenu d'un autre élément
+        domNode.textContent = ""
+      } else {
         domNode = document.createElement("div")
         parentNode.appendChild(domNode)
       }
@@ -127,7 +136,7 @@ const listWindow =
       cancelValueObservation()
       cancelRangeObservation()
       cmps.forEach(unmount => unmount && unmount())
-      domNodes.forEach(domNode => parentNode.removeChild(domNode))
+      domNodes.forEach(removeNode)
     }
   }
 
