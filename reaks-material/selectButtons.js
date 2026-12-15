@@ -13,7 +13,7 @@ const icon = require("./icon").reaks
 //   arrondis
 // - case active : texte en gras, fond activeBackgroundColor, bordure de 2 px (borderActiveColor) par-dessus ses voisines
 // - la largeur ne change pas avec la sélection : chaque libellé réserve la largeur de sa version en gras
-// - survol d'une case inactive : fond hoverBackgroundColor
+// - survol d'une case inactive : fond hoverBackgroundColor, curseur main (case active : curseur normal)
 // args : [[{ isActive, onAction }, texte ou { text, icon }], ...], ou [[valeur, texte ou { text, icon }], ...] avec
 // ctx.value / ctx.setValue
 // - height : hauteur minimale des cases (36 par défaut) ; null : le contrôle prend la hauteur fixée par le parent (ex :
@@ -72,7 +72,6 @@ const segment = (
           lineHeight: "19px",
           textAlign: "center",
           userSelect: "none",
-          cursor: "pointer",
           position: "relative",
           // trait unique entre deux cases : chacune chevauche la bordure de la précédente
           marginLeft: index > 0 ? -1 : 0,
@@ -89,6 +88,8 @@ const segment = (
         style(() =>
           isActive()
             ? {
+                // case active : rien à choisir (cf. survol), ni curseur main (ex : seule case affichée en lecture seule)
+                cursor: "default",
                 fontWeight: "bold",
                 color: colors.activeTextColor,
                 backgroundColor: colors.activeBackgroundColor,
@@ -98,6 +99,7 @@ const segment = (
                 zIndex: 1,
               }
             : {
+                cursor: "pointer",
                 fontWeight: "normal",
                 color: colors.defaultTextColor,
                 backgroundColor: colors.defaultBackgroundColor || "transparent",
