@@ -11,6 +11,8 @@ const icon = require("./icon").reaks
 // boutons de choix exclusif, en contrôle segmenté (à la Material 3) :
 // - cases de même largeur (celle de la plus large), chacune bordée d'un trait neutre, accolées en un rectangle à coins
 //   arrondis
+// - si la largeur manque, les cases passent à la ligne une à une, en gardant la même largeur, accolées aux lignes
+//   voisines ; seuls les coins extérieurs de l'ensemble sont arrondis (cf. roundOuterCorners)
 // - case active : texte en gras, fond activeBackgroundColor, bordure de 2 px (borderActiveColor) par-dessus ses voisines
 // - la largeur ne change pas avec la sélection : chaque libellé réserve la largeur de sa version en gras
 // - survol d'une case inactive : fond hoverBackgroundColor, curseur main (case active : curseur normal)
@@ -20,29 +22,70 @@ const icon = require("./icon").reaks
 //   barre de section), comme commandButton
 const radius = 5
 
-// libellé, et sa copie en gras invisible et sans hauteur, qui réserve la largeur du gras
-const boldReservedLabel = (labelText, textStyle) =>
+// arrondit les coins de chaque case qui sont des coins extérieurs de l'ensemble, selon la répartition en lignes (recalculée
+// quand la largeur change) : un coin est arrondi s'il n'a de voisine ni sur le côté ni au-dessus (ou au-dessous). Les
+// cases ont toutes la même largeur et les lignes sont alignées à gauche : la case de la colonne c a une voisine
+// au-dessous si la ligne suivante a plus de c cases
+const roundOuterCorners = (node) => {
+  const update = () => {
+    const rows = []
+    let lastTop = null
+    Array.from(node.children).forEach((el) => {
+      if (lastTop == null || Math.abs(el.offsetTop - lastTop) > 2) {
+        rows.push([])
+        lastTop = el.offsetTop
+      }
+      rows[rows.length - 1].push(el)
+    })
+    rows.forEach((row, r) =>
+      row.forEach((el, c) => {
+        const left = c > 0
+        const right = c < row.length - 1
+        const above = r > 0
+        const below = r < rows.length - 1 && rows[r + 1].length > c
+        const corner = (side, vertical) => (side || vertical ? 0 : radius) + "px"
+        el.style.borderRadius = [
+          corner(left, above),
+          corner(right, above),
+          corner(right, below),
+          corner(left, below),
+        ].join(" ")
+      })
+    )
+  }
+  update()
+  if (typeof ResizeObserver === "undefined") return () => {}
+  const observer = new ResizeObserver(update)
+  observer.observe(node)
+  return () => observer.disconnect()
+}
+
+// libellé, et des copies en gras invisibles et sans hauteur de tous les libellés du contrôle, qui réservent la largeur
+// du plus large en gras : toutes les cases ont ainsi la même largeur, y compris quand elles passent à la ligne
+const boldReservedLabel = (labelText, allLabels, textStyle) =>
   seq([
     child(seq([text(labelText), style(textStyle)])),
-    child(
-      seq([
-        text(labelText),
-        style(
-          Object.assign({}, textStyle, {
-            fontWeight: "bold",
-            height: 0,
-            overflow: "hidden",
-            visibility: "hidden",
-          })
-        ),
-      ])
+    ...allLabels.map((reservedText) =>
+      child(
+        seq([
+          text(reservedText),
+          style(
+            Object.assign({}, textStyle, {
+              fontWeight: "bold",
+              height: 0,
+              overflow: "hidden",
+              visibility: "hidden",
+            })
+          ),
+        ])
+      )
     ),
   ])
 
 const segment = (
   { text: labelText, icon: iconDef },
   { onAction, isActive },
-  { index, count },
+  allLabels,
   colors,
   height
 ) => {
@@ -60,12 +103,13 @@ const segment = (
               icon({ icon: iconDef, color: textColor }),
             ])
           ),
-        labelText && boldReservedLabel(labelText, textStyle),
+        labelText && boldReservedLabel(labelText, allLabels, textStyle),
         style({
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
+          flex: "0 0 auto",
           boxSizing: "border-box",
           minHeight: height,
           padding: height == null ? "0 14px" : "4px 16px",
@@ -73,16 +117,11 @@ const segment = (
           textAlign: "center",
           userSelect: "none",
           position: "relative",
-          // trait unique entre deux cases : chacune chevauche la bordure de la précédente
-          marginLeft: index > 0 ? -1 : 0,
-          borderRadius:
-            count === 1
-              ? radius
-              : index === 0
-                ? `${radius}px 0 0 ${radius}px`
-                : index === count - 1
-                  ? `0 ${radius}px ${radius}px 0`
-                  : 0,
+          // trait unique entre deux cases voisines, sur la même ligne ou d'une ligne à l'autre : chacune chevauche la
+          // bordure de celle de gauche et de celle du dessus (compensé par le padding du contrôle)
+          marginLeft: -1,
+          marginTop: -1,
+          // coins : cf. roundOuterCorners
           transition: "background-color 0.15s",
         }),
         style(() =>
@@ -149,26 +188,32 @@ module.exports = orderedArgsCmp(
       hoverBackgroundColor,
     }
 
+    const labels = args.map(([, arg]) => (isString(arg) ? { text: arg } : arg))
+    const allLabels = labels.map((l) => l.text).filter(Boolean)
     return child(
       seq(
         [
           style({
-            // colonnes de même largeur (celle de la plus large case)
-            display: "inline-grid",
-            gridAutoFlow: "column",
-            gridAutoColumns: "1fr",
+            // cases de même largeur (cf. boldReservedLabel), passant à la ligne une à une si la largeur manque
+            display: "inline-flex",
+            flexWrap: "wrap",
+            maxWidth: "100%",
             verticalAlign: "middle",
+            boxSizing: "border-box",
+            // compense les marges négatives des cases (cf. segment)
+            padding: "1px 0 0 1px",
           }),
           height == null && style({ height: "100%" }),
-          ...args.map(([{ isActive, onAction }, arg], index) =>
+          ...args.map(([{ isActive, onAction }], index) =>
             segment(
-              isString(arg) ? { text: arg } : arg,
+              labels[index],
               { isActive, onAction },
-              { index, count: args.length },
+              allLabels,
               colors,
               height
             )
           ),
+          roundOuterCorners,
         ].filter(Boolean)
       )
     )

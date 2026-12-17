@@ -20,6 +20,7 @@ module.exports = args => {
     // pour le titre, utiliser soit "title", soit "titleText"
     title, // accepte titre en string ou composant
     titleText, // accepte titre en string ou ctx-fonction
+    multilineTitle, // le titre peut occuper plusieurs lignes (ex : boutons segmentés qui passent à la ligne), sinon hauteur d'une ligne
     content,
     action, // composant, tableau de composants ou ctx-fonction renvoyant un tableau (cf. actionItems)
     colors = ctx => ({
@@ -96,8 +97,12 @@ module.exports = args => {
               reaksStyle({
                 flex: "1 1 auto",
                 minWidth: 0,
+                // pas plus large que la barre : une action vide (largeur nulle, ex : aucune action pour le cas affiché)
+                // reste sur la ligne du titre au lieu de passer seule sur une ligne vide
+                maxWidth: "100%",
                 // hauteur fixe comme avant : un titre plus haut (ex : bouton icône) ne grandit pas la barre
-                height: LINE_HEIGHT,
+                height: multilineTitle ? null : LINE_HEIGHT,
+                minHeight: LINE_HEIGHT,
                 overflow: "hidden",
                 display: "flex",
                 alignItems: "center",
